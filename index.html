@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>معالجة الصور باستخدام المصفوفات والجبر الخطي (C++)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; }
+        .glass { background: rgba(30, 41, 59, 0.75); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .btn-op { background: rgba(255, 255, 255, 0.05); transition: 0.2s; border: 1px solid rgba(255, 255, 255, 0.1); }
+        .btn-op:hover, .btn-op.active { background: rgba(6, 182, 212, 0.3); border-color: #06b6d4; }
+        .font-code { font-family: 'Fira Code', monospace; }
+    </style>
+</head>
+<body class="p-4 md:p-6 flex flex-col items-center justify-between min-h-screen">
+
+    <header class="w-full max-w-6xl mb-6 text-center">
+        <div class="glass rounded-2xl p-5 shadow-xl relative overflow-hidden">
+            <div class="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-2xl"></div>
+            <h1 class="text-2xl md:text-4xl font-bold mt-2 text-cyan-300">معالجة الصور الرقمية باستخدام مصفوفات الجبر الخطي</h1>
+        </div>
+    </header>
+
+    <main class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 flex-grow">
+        <div class="lg:col-span-4 flex flex-col gap-4">
+            <div class="glass rounded-2xl p-4 text-center">
+                <input type="file" id="imageInput" accept="image/*" class="hidden">
+                <label for="imageInput" class="border-2 border-dashed border-slate-600 hover:border-cyan-400 rounded-xl p-4 block cursor-pointer bg-slate-900/40 transition">
+                    <p class="text-sm font-semibold">اختر صورة أو اسحبها هنا</p>
+                    <p class="text-[10px] text-slate-400 mt-1">تتم المعالجة عبر مصفوفات البكسلات M × N بدوال C++</p>
+                </label>
+            </div>
+
+            <div class="glass rounded-2xl p-4 flex flex-col gap-3">
+                <h2 class="font-bold text-sm text-cyan-400">العمليات الجبرية للمصفوفات</h2>
+                <button onclick="setOp('grayscale')" id="btn-grayscale" class="btn-op w-full p-2.5 rounded-xl text-xs font-semibold text-right">تحويل لرمادي (Grayscale Matrix)</button>
+                <button onclick="setOp('bw')" id="btn-bw" class="btn-op w-full p-2.5 rounded-xl text-xs font-semibold text-right">أبيض وأسود (Threshold Matrix)</button>
+                <button onclick="setOp('flip')" id="btn-flip" class="btn-op w-full p-2.5 rounded-xl text-xs font-semibold text-right">قلب أفقي (Horizontal Matrix Flip)</button>
+
+                <div class="bg-slate-900/50 p-3 rounded-xl border border-slate-800 mt-2">
+                    <div class="flex justify-between text-xs mb-1 font-semibold">
+                        <span>معامل السطوع الثابت</span>
+                        <span id="brightVal" class="text-cyan-400 font-code">0</span>
+                    </div>
+                    <input type="range" id="brightness" min="-128" max="128" value="0" class="w-full accent-cyan-400 cursor-pointer">
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 mt-2">
+                    <button onclick="resetImg()" class="py-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-bold transition">إعادة ضبط</button>
+                    <button onclick="downloadImg()" class="py-2 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-xs font-bold text-white transition">حفظ النتيجة</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-8 flex flex-col gap-4">
+            <div class="glass rounded-2xl p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="flex flex-col items-center">
+                    <div class="flex justify-between w-full mb-2 px-1">
+                        <span class="text-xs font-bold text-slate-400">الصورة الأصلية</span>
+                        <span id="origDims" class="text-[10px] font-code text-cyan-500">---</span>
+                    </div>
+                    <div class="w-full aspect-square bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-center overflow-hidden">
+                        <canvas id="origCanvas" class="max-w-full max-h-full object-contain"></canvas>
+                    </div>
+                </div>
+
+                <div class="flex flex-col items-center">
+                    <div class="flex justify-between w-full mb-2 px-1">
+                        <span class="text-xs font-bold text-cyan-400">الصورة بعد المعالجة الجبرية</span>
+                        <span id="procDims" class="text-[10px] font-code text-cyan-400">---</span>
+                    </div>
+                    <div class="w-full aspect-square bg-slate-950 rounded-xl border border-cyan-900/40 flex items-center justify-center overflow-hidden">
+                        <canvas id="procCanvas" class="max-w-full max-h-full object-contain"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-4 md:p-5 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-700/50 pb-2.5">
+                    <span class="text-sm font-bold text-cyan-400">معاينة حية لمصفوفة المركز (RGB Matrix 4×4)</span>
+                    <span class="text-xs font-code text-slate-300 bg-slate-800/80 px-2.5 py-0.5 rounded-md">قبل وبعد التعديل</span>
+                </div>
+                <pre id="matrixPreview" dir="ltr" class="bg-slate-950/95 text-cyan-200 font-code text-xs md:text-sm leading-relaxed p-4 rounded-xl border border-slate-800/90 overflow-x-auto">[BEFORE - 0x0]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+
+[AFTER - 0x0]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]
+[ (0,0,0)         (0,0,0)         (0,0,0)         (0,0,0)         ]</pre>
+            </div>
+
+            <div class="glass rounded-2xl p-4 flex flex-col gap-2">
+                <div class="flex items-center justify-between border-b border-slate-700/50 pb-2">
+                    <span class="text-xs font-bold text-cyan-400">التحليل الرياضي ومعادلة المصفوفة:</span>
+                    <span id="opBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-800 text-slate-300">الحالة الأصلية</span>
+                </div>
+                <p id="expDesc" class="text-xs text-slate-300">الصورة الرقمية تُمثل بمصفوفة ثلاثية الأبعاد تحتوي على قنوات الألوان الأساسية.</p>
+                <div id="mathEquation" class="bg-slate-900/90 p-2.5 rounded-lg border border-slate-800 font-code text-cyan-300 text-center text-[11px] overflow-x-auto">
+                    A = [ R(x,y), G(x,y), B(x,y) ]
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const origCanvas = document.getElementById('origCanvas'), origCtx = origCanvas.getContext('2d');
+        const procCanvas = document.getElementById('procCanvas'), procCtx = procCanvas.getContext('2d');
+        const origDims = document.getElementById('origDims'), procDims = document.getElementById('procDims');
+        const matrixPreview = document.getElementById('matrixPreview');
+        let originalData = null, currentOp = 'none';
+        let cpp = null; // هنا هنخزن دوال C++ بعد تحميل transforms.wasm
+
+        // تحميل ملف WebAssembly (transforms.wasm) وتجهيز دوال C++
+        WebAssembly.instantiateStreaming(fetch('./transforms.wasm')).then(res => {
+            cpp = res.instance.exports;
+        });
+
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    origCanvas.width = procCanvas.width = img.width;
+                    origCanvas.height = procCanvas.height = img.height;
+                    origCtx.drawImage(img, 0, 0);
+                    originalData = origCtx.getImageData(0, 0, img.width, img.height);
+                    origDims.textContent = procDims.textContent = `${img.height}×${img.width}`;
+                    processImage();
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        function setOp(op) {
+            currentOp = (currentOp === op) ? 'none' : op;
+            ['grayscale', 'bw', 'flip'].forEach(id => {
+                document.getElementById(`btn-${id}`).classList.toggle('active', currentOp === id);
+            });
+            updateMathExplanation();
+            processImage();
+        }
+
+        brightness.addEventListener('input', (e) => {
+            brightVal.textContent = e.target.value;
+            processImage();
+        });
+
+        function build4x4Grid(w, h, formatCell, padWidth = 15) {
+            const startX = Math.max(0, Math.floor(w / 2) - 2);
+            const startY = Math.max(0, Math.floor(h / 2) - 2);
+            return Array.from({ length: 4 }, (_, dy) => {
+                const y = Math.min(h - 1, startY + dy);
+                const cells = Array.from({ length: 4 }, (_, dx) => {
+                    const x = Math.min(w - 1, startX + dx);
+                    return formatCell(x, y, (y * w + x) * 4).padEnd(padWidth, ' ');
+                });
+                return `[ ${cells.join(' ')} ]`;
+            }).join('\n');
+        }
+
+        function updateMatrixPreview(src, dst, w, h, offset) {
+            const rgbGrid = (arr) => build4x4Grid(w, h, (_, __, i) => `(${arr[i]},${arr[i+1]},${arr[i+2]})`, 15);
+            let step = '';
+
+            if (currentOp === 'grayscale') {
+                step = `\n\n[GRAYSCALE STEP (0.299R + 0.587G + 0.114B -> Gray)]\n` +
+                    build4x4Grid(w, h, (_, __, i) => {
+                        const g = cpp ? cpp.to_gray(src[i], src[i+1], src[i+2]) : Math.round(0.299 * src[i] + 0.587 * src[i+1] + 0.114 * src[i+2]);
+                        return `(${src[i]},${src[i+1]},${src[i+2]})->${g}`;
+                    }, 18);
+            } else if (currentOp === 'bw') {
+                step = `\n\n[THRESHOLD STEP (Gray >= 127 ? 255 : 0)]\n` +
+                    build4x4Grid(w, h, (_, __, i) => {
+                        const g = cpp ? cpp.to_gray(src[i], src[i+1], src[i+2]) : Math.round(0.299 * src[i] + 0.587 * src[i+1] + 0.114 * src[i+2]);
+                        const bw = cpp ? cpp.to_bw(src[i], src[i+1], src[i+2]) : (g >= 127 ? 255 : 0);
+                        return `${g}->${bw}`;
+                    }, 12);
+            } else if (currentOp === 'flip') {
+                step = `\n\n[HORIZONTAL FLIP STEP (A_new[y,x] = A_orig[y, W-1-x])]\n` +
+                    build4x4Grid(w, h, (x, y) => {
+                        const fx = cpp ? cpp.flip_x(x, w) : (w - 1 - x);
+                        return `(${y},${x})<-(${y},${fx})`;
+                    }, 18);
+            }
+
+            if (offset !== 0) {
+                const sign = offset >= 0 ? `+${offset}` : `${offset}`;
+                step += `\n\n[BRIGHTNESS STEP (Clamp(Channel ${sign}, 0, 255))]\n` +
+                    build4x4Grid(w, h, (_, __, i) => {
+                        const nr = cpp ? cpp.add_brightness(src[i], offset) : Math.min(255, Math.max(0, src[i] + offset));
+                        return `R:${src[i]}${sign}->${nr}`;
+                    }, 16);
+            }
+
+            matrixPreview.textContent = `[BEFORE - ${w}x${h}]\n${rgbGrid(src)}${step}\n\n[AFTER - ${w}x${h}]\n${rgbGrid(dst)}`;
+        }
+
+        function processImage() {
+            if (!originalData || !cpp) return;
+            const w = origCanvas.width, h = origCanvas.height, src = originalData.data;
+            const output = procCtx.createImageData(w, h), dst = output.data;
+            const offset = parseInt(brightness.value, 10);
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const sx = (currentOp === 'flip') ? cpp.flip_x(x, w) : x;
+                    const si = (y * w + sx) * 4, di = (y * w + x) * 4;
+                    let r = src[si], g = src[si+1], b = src[si+2];
+
+                    if (currentOp === 'grayscale') {
+                        const gray = cpp.to_gray(r, g, b);
+                        r = g = b = gray;
+                    } else if (currentOp === 'bw') {
+                        const bw = cpp.to_bw(r, g, b);
+                        r = g = b = bw;
+                    }
+
+                    if (offset !== 0) {
+                        r = cpp.add_brightness(r, offset);
+                        g = cpp.add_brightness(g, offset);
+                        b = cpp.add_brightness(b, offset);
+                    }
+
+                    dst[di] = r; dst[di+1] = g; dst[di+2] = b; dst[di+3] = src[si+3];
+                }
+            }
+            procCtx.putImageData(output, 0, 0);
+            updateMatrixPreview(src, dst, w, h, offset);
+        }
+
+        function resetImg() {
+            currentOp = 'none';
+            brightness.value = 0;
+            brightVal.textContent = '0';
+            ['grayscale', 'bw', 'flip'].forEach(id => document.getElementById(`btn-${id}`).classList.remove('active'));
+            if (originalData) {
+                procCtx.putImageData(originalData, 0, 0);
+                updateMatrixPreview(originalData.data, originalData.data, origCanvas.width, origCanvas.height, 0);
+            }
+            updateMathExplanation();
+        }
+
+        function downloadImg() {
+            const link = document.createElement('a');
+            link.download = 'matrix-processed-image.png';
+            link.href = procCanvas.toDataURL();
+            link.click();
+        }
+
+        function updateMathExplanation() {
+            const info = {
+                grayscale: ['تحويل لدرجات الرمادي', 'دمج القنوات الثلاث بأوزان حساسية العين:', 'I(x, y) = 0.299·R(x,y) + 0.587·G(x,y) + 0.114·B(x,y)'],
+                bw: ['أبيض وأسود (Thresholding)', 'تحويل العناصر إلى قيم ثنائية (0 أو 255) حسب العتبة 127:', 'Matrix[x,y] = 255 if Gray ≥ 127 else 0'],
+                flip: ['انعكاس أفقي (Horizontal Flip)', 'عكس ترتيب الأعمدة أفقياً لكل صف:', 'A_new[i, j] = A_original[i, Width - 1 - j]'],
+                none: ['الحالة الأصلية', 'الصورة الرقمية تُمثل بمصفوفة ثلاثية الأبعاد تحتوي على قنوات الألوان الأساسية.', 'A = [ R(x,y), G(x,y), B(x,y) ] + β']
+            }[currentOp];
+            opBadge.textContent = info[0];
+            expDesc.textContent = info[1];
+            mathEquation.textContent = info[2];
+        }
+    </script>
+</body>
+</html>
